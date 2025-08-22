@@ -1,109 +1,159 @@
-import React, { useState } from 'react';
-import { Input, Spin, Alert } from 'antd';
-import 'antd/dist/reset.css';
-import axios from 'axios';
-import WeatherCurrent from './EndReactJS/WeatherCurrent';
-import WeatherForecast from './EndReactJS/WeatherForecast';
+import React, { useState, useEffect } from "react";
+import { Input, message } from "antd";
+import "antd/dist/reset.css";
+import WeatherCurrent from "./AppWeather/WeatherCurrent";
+import WeatherForecast from "./AppWeather/WeatherForecast";
 
 const { Search } = Input;
+const OPENWEATHER_API_KEY = "9af358db5b847204bdae1a5ddb14cdcd";
 
-const apiKey = '033a175bff394c91ac880224250908';
-
-interface WeatherData {
-  location?: {
-    name: string;
-  };
-  current?: {
-    temp_c: number;
-    humidity: number;
-    condition: {
-      text: string;
-      icon: string;
-    };
-  };
+interface CityInfo {
+  name: string;
+  lat: number;
+  lon: number;
 }
 
+const LOCAL_KEY = "weather_cities";
+
 const App: React.FC = () => {
-  const [city, ] = useState("Da Nang");
-  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [cities, setCities] = useState<CityInfo[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
 
-  const fetchWeather = async (cityName: string) => {
-    if (!apiKey) {
-      alert('API key bị thiếu!');
-      return;
+  // load từ localStorage
+  useEffect(() => {
+    const stored = localStorage.getItem(LOCAL_KEY);
+    if (stored) {
+      try {
+        setCities(JSON.parse(stored) as CityInfo[]);
+      } catch {
+        setCities([]);
+      }
     }
-    if (!cityName) {
-      alert('Vui lòng nhập tên thành phố.');
-      return;
-    }
+  }, []);
 
+  // lưu vào localStorage khi thay đổi
+  useEffect(() => {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(cities));
+  }, [cities]);
+
+  // search thành phố -> lấy lat/lon
+  const handleSearch = async (cityName: string) => {
+    const name = cityName.trim();
+    if (!name) return;
     setLoading(true);
-    setError('');
-    setWeather(null);
-
     try {
-      const url = `https://api.weatherapi.com/v1/current.json?key=${apiKey}&q=${cityName}&aqi=no&lang=vi`;
-      const response = await axios.get<WeatherData>(url);
-      setWeather(response.data);
-    } catch {
-      setError('Không thể lấy dữ liệu thời tiết. Vui lòng thử lại.');
+      const res = await fetch(
+        `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(
+          name
+        )}&limit=1&appid=${OPENWEATHER_API_KEY}`
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: Array<{ name: string; lat: number; lon: number }> =
+        await res.json();
+
+      if (!Array.isArray(data) || data.length === 0) {
+        message.error("Không tìm thấy thành phố này!");
+        return;
+      }
+
+      const { lat, lon, name: apiName } = data[0];
+
+      // chống trùng
+      const existed = cities.some(
+        (c) =>
+          c.name.toLowerCase() === apiName.toLowerCase() &&
+          c.lat === lat &&
+          c.lon === lon
+      );
+      if (existed) {
+        message.info("Thành phố đã có trong danh sách!");
+        return;
+      }
+
+      setCities((prev) => [...prev, { name: apiName, lat, lon }]);
+      message.success(`Đã thêm ${apiName} vào danh sách!`);
+    } catch (error: unknown) {
+      message.error(
+        error instanceof Error ? error.message : "Lỗi khi tìm kiếm thành phố!"
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  const handleRemove = (name: string, lat: number, lon: number) => {
+    setCities((prev) => prev.filter((c) => !(c.name === name && c.lat === lat && c.lon === lon)));
+  };
+
   return (
     <div
-      style={{
-        minHeight: '100vh',
-        width: '100vw',
-        backdropFilter: 'blur(8px)',
-        backgroundImage: 'url("https://i.pinimg.com/736x/01/4a/88/014a88d0d794329eb705468b864d763f.jpg")',
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-      }}
-      className="p-6"
+      className="w-screen min-h-screen bg-gradient-to-br from-gray-900 via-black to-gray-800 text-white flex flex-col"
+      style={{ height: "100vh" }}
     >
-      <div className="max-w-4xl mx-auto rounded-xl p-6 backdrop-blur-3xl shadow-lg bg-opacity-30">
-        <h1 className="text-3xl font-bold text-center text-neutral-800 mb-6">
-          DỰ BÁO THỜI TIẾT
+      {/* Header */}
+      <header className="p-6 text-center bg-neutral-450 shadow-lg w-full">
+        <h1 className="text-4xl font-bold tracking-wide">
+          🌍 Ứng dụng dự báo thời tiết
         </h1>
-
-        <Search
-          placeholder="Nhập tên thành phố"
-          enterButton="Tìm kiếm "
-          size="large"
-          onSearch={(value) => fetchWeather(value)}
-          disabled={loading}
-          loading={loading}
-          className="mb-6"
-        />
-
-        {loading && <Spin size="large" style={{ margin: 20 }} />}
-
-        {error && (
-          <Alert
-            message="Lỗi"
-            description={error}
-            type="error"
-            showIcon
-            style={{ marginTop: 20 }}
+        <p className="text-neutral-400 text-sm mt-2">
+          Xem thời tiết hiện tại và dự báo 5 ngày
+        </p>
+        <div className="mt-4 flex justify-center px-4">
+          <Search
+            placeholder="Nhập tên thành phố (VD: Bangkok, Da Nang, Ha Noi)"
+            enterButton="Tìm kiếm"
+            size="large"
+            loading={loading}
+            onSearch={handleSearch}
+            className="w-full max-w-3xl"
           />
-        )}
-
-        {weather && weather.location && weather.current && (
-        <div className="">
-          <WeatherCurrent cityName={city}/>
-          <WeatherForecast />
         </div>
+      </header>
+
+      {/* Content */}
+      <main className="flex-1 flex flex-col gap-6 px-6 pb-6 w-full">
+        {cities.length === 0 && (
+          <div className="text-center text-neutral-400 mt-10">
+            Hãy tìm kiếm tên thành phố để xem thời tiết!
+          </div>
         )}
 
-      </div>
+        {cities.map((city) => (
+          <div
+            key={`${city.name}-${city.lat}-${city.lon}`}
+            className="flex flex-row gap-6 w-full mb-8"
+          >
+            {/* hiện tại */}
+            <section className="flex-1 bg-neutral-900 rounded-2xl shadow-xl flex items-center justify-center">
+              <WeatherCurrent
+                cityName={city.name}
+                lat={city.lat}
+                lon={city.lon}
+              />
+            </section>
+
+            {/* dự báo */}
+            <aside className="flex-1 bg-neutral-900 rounded-2xl shadow-xl p-4">
+              <WeatherForecast city={city.name} lat={city.lat} lon={city.lon} />
+            </aside>
+
+            {/* remove */}
+            <button
+              className="ml-2 px-4 h-12 self-center bg-red-600 hover:bg-red-500 rounded-lg"
+              onClick={() => handleRemove(city.name, city.lat, city.lon)}
+            >
+              Xóa
+            </button>
+          </div>
+        ))}
+      </main>
+
+      <footer className="text-center p-4 bg-neutral-950 text-neutral-500 text-sm w-full">
+        © {new Date().getFullYear()} WeatherApp · Dữ liệu từ OpenWeather
+      </footer>
     </div>
   );
 };
 
 export default App;
+
